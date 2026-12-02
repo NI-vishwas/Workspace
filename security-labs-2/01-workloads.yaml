@@ -1,0 +1,182 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: db-sa
+  namespace: shop
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backend-sa
+  namespace: shop
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: frontend-sa
+  namespace: shop
+automountServiceAccountToken: false
+---
+# 1. Database Tier (Postgres simulator using alpine/socat or postgres)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-db
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-db
+      tier: database
+  template:
+    metadata:
+      labels:
+        app: postgres-db
+        tier: database
+    spec:
+      serviceAccountName: db-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: db
+          image: python:3.12-alpine
+          command: ["python3", "-m", "http.server", "5432"]
+          ports:
+            - containerPort: 5432
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: db-secret-vol
+              mountPath: /etc/secrets/db
+              readOnly: true
+      volumes:
+        - name: db-secret-vol
+          secret:
+            secretName: db-credentials
+            defaultMode: 0400
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-db
+  namespace: shop
+spec:
+  selector:
+    app: postgres-db
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+# 2. Backend API Tier
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-api
+  namespace: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend-api
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: backend-api
+        tier: backend
+    spec:
+      serviceAccountName: backend-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: api
+          image: python:3.12-alpine
+          command: ["python3", "-m", "http.server", "8080"]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: db-secret-vol
+              mountPath: /etc/secrets/db
+              readOnly: true
+      volumes:
+        - name: db-secret-vol
+          secret:
+            secretName: db-credentials
+            defaultMode: 0400
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-api
+  namespace: shop
+spec:
+  selector:
+    app: backend-api
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+# 3. Frontend Tier (No access to db-credentials secret)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+        tier: frontend
+    spec:
+      serviceAccountName: frontend-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+      containers:
+        - name: web
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /var/cache/nginx
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
