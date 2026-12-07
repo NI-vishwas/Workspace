@@ -1,0 +1,59 @@
+env:
+  contexts:
+    - name: juice-shop-context
+      urls:
+        - http://localhost:3000
+      includePaths:
+        - http://localhost:3000.*
+      excludePaths:
+        - http://localhost:3000/logout.*
+        - .*\.js$
+        - .*\.css$
+        - .*\.png$
+        - .*\.jpg$
+        - .*\.svg$
+        - .*\.woff2?$
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  - type: spider
+    parameters:
+      context: juice-shop-context
+      url: http://localhost:3000
+      maxDuration: 1
+      maxDepth: 3
+
+  - type: spiderAjax
+    parameters:
+      context: juice-shop-context
+      url: http://localhost:3000
+      maxDuration: 2
+      browserId: firefox-headless
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 3
+
+  - type: activeScan
+    parameters:
+      context: juice-shop-context
+      maxRuleDurationInMins: 1
+      maxScanDurationInMins: 5
+      threadPerHost: 4
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /home/vishwas/Workspace/classes/McrDeg-DevSecOps-231126/Labs/Day9/reports
+      reportFile: zap-report.html
+      reportTitle: OWASP Juice Shop DAST Report
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /home/vishwas/Workspace/classes/McrDeg-DevSecOps-231126/Labs/Day9/reports/
+      reportFile: zap-report-alerts.json
+      reportTitle: OWASP Juice Shop DAST Alerts JSON
